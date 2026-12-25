@@ -1,0 +1,60 @@
+name: Update proxy subscription
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/update.yml"
+      - "sources.txt"
+      - "scripts/**"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: subscription-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Xray and curl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y curl
+          bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
+
+      - name: Collect, validate and test nodes through Xray
+        run: |
+          mkdir -p dist
+          python scripts/build_subscription.py --sources sources.txt --output dist/nodes.txt --xray /usr/local/bin/xray
+
+      - name: Publish subscription
+        run: |
+          mkdir -p .
+          if [ -s dist/nodes.txt ]; then
+            cp dist/nodes.txt nodes.txt
+            date -u +"%Y-%m-%dT%H:%M:%SZ" > updated_at.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add nodes.txt updated_at.txt
+            if ! git diff --cached --quiet; then
+              git commit -m "Update tested proxy subscription"
+              git push
+            fi
+          else
+            echo "No working nodes; preserving the previous published subscription."
+            exit 1
+          fi
