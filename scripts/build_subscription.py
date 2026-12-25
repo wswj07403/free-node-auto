@@ -175,7 +175,7 @@ def main():
         try:
             found = fetch_source(url)
             print(f"Fetched {len(found)} candidate lines from {urllib.parse.urlparse(url).netloc}")
-            candidates.extend((u, "") for u in found)
+            candidates.extend((u, "") for u in found[:100])
         except Exception as e:
             print(f"Source fetch failed ({urllib.parse.urlparse(url).netloc}): {type(e).__name__}")
     unique = {}
