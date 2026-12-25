@@ -1,0 +1,4 @@
+# One subscription URL per line. Sources are public and may change or disappear.
+https://raw.githubusercontent.com/mheidari98/.proxy/main/all
+https://raw.githubusercontent.com/Idolvpn/Automate-V2ray-Config-Collector/main/configs/mix_sub.txt
+https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/verified.txt
