@@ -135,12 +135,17 @@ def test_one(item, xray, index):
         with tempfile.TemporaryDirectory() as td:
             config_path = Path(td) / "config.json"
             config_path.write_text(json.dumps(cfg), encoding="utf-8")
-            proc = subprocess.Popen([xray, "run", "-c", str(config_path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            check = subprocess.run([xray, "run", "-test", "-c", str(config_path)], capture_output=True, text=True, timeout=5)
+            if check.returncode != 0:
+                detail = (check.stderr or check.stdout).strip().splitlines()[-1:] 
+                return (None, "config: " + (" | ".join(detail)[:240] if detail else "invalid Xray config"))
+            proc = subprocess.Popen([xray, "run", "-c", str(config_path)], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
             try:
                 ready = False
                 for _ in range(20):
                     if proc.poll() is not None:
-                        return None
+                        err = (proc.stderr.read() if proc.stderr else "").strip().splitlines()[-1:]
+                        return (None, "startup: " + (" | ".join(err)[:240] if err else "Xray exited"))
                     try:
                         with socket.create_connection(("127.0.0.1", local_port), timeout=0.2):
                             ready = True
@@ -148,20 +153,21 @@ def test_one(item, xray, index):
                     except OSError:
                         time.sleep(0.1)
                 if not ready:
-                    return None
+                    return (None, "startup: SOCKS inbound did not become ready")
                 r = subprocess.run(["curl", "-fsS", "--max-time", "8", "--socks5-hostname", f"127.0.0.1:{local_port}", "-o", os.devnull, "-w", "%{http_code} %{time_total}", TEST_URL], capture_output=True, text=True, timeout=10)
                 if r.returncode == 0:
                     ms = int(float(r.stdout.split()[-1]) * 1000)
-                    return (ms, uri)
+                    return ((ms, uri), None)
+                return (None, "HTTPS test: " + (r.stderr.strip()[:200] or "curl exit " + str(r.returncode)))
             finally:
                 proc.terminate()
                 try:
                     proc.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     proc.kill()
-    except Exception:
-        return None
-    return None
+    except Exception as e:
+        return (None, type(e).__name__ + ": " + str(e)[:200])
+    return (None, "unknown test failure")
 
 def main():
     ap = argparse.ArgumentParser()
@@ -184,12 +190,20 @@ def main():
     items = list(unique.values())[:MAX_NODES]
     print(f"Testing {len(items)} unique candidates with Xray")
     good = []
+    failures = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         futures = [pool.submit(test_one, item, args.xray, i) for i, item in enumerate(items)]
         for f in concurrent.futures.as_completed(futures):
-            result = f.result()
+            result, error = f.result()
             if result:
                 good.append(result)
+            elif error:
+                key = error.split(": ", 1)[0]
+                failures[key] = failures.get(key, 0) + 1
+                if sum(failures.values()) <= 12:
+                    print(f"Node test failed: {error}")
+    if failures:
+        print("Failure summary: " + ", ".join(f"{k}={v}" for k, v in sorted(failures.items())))
     good.sort(key=lambda x: x[0])
     uris = [u for _, u in good]
     if not uris:
